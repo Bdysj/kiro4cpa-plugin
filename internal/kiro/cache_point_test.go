@@ -3,6 +3,8 @@ package kiro
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -70,13 +72,16 @@ func TestNativeCacheWireAndUsage(t *testing.T) {
 	}{
 		{"credits only", `{"stopReason":"END_TURN"}`, 0, 0, false},
 		{"explicit zero", `{"tokenUsage":{"cacheReadInputTokens":0,"cacheWriteInputTokens":0}}`, 0, 0, true},
-		{"real counts", usageFixture, 5, 3, true},
+		{"reported counts fixture", usageFixture, 5, 3, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			frames := kiroBody(
+				eventFrame("assistantResponseEvent", `{"content":"OK"}`),
+				eventFrame("metadataEvent", tc.meta),
+				eventFrame("contextUsageEvent", `{"contextUsagePercentage":1.25}`),
+				eventFrame("meteringEvent", `{"unit":"credit","usage":0.04}`))
 			seen := stubHTTP(t, func(hostapi.HTTPRequest) (*hostapi.HTTPResponse, error) {
-				return &hostapi.HTTPResponse{StatusCode: 200, Body: kiroBody(
-					eventFrame("assistantResponseEvent", `{"content":"OK"}`), eventFrame("metadataEvent", tc.meta),
-					eventFrame("meteringEvent", `{"unit":"credit","usage":0.04}`))}, nil
+				return &hostapi.HTTPResponse{StatusCode: 200, Body: frames}, nil
 			})
 			out := callHandler[pluginapi.ExecutorResponse](t, pluginabi.MethodExecutorExecute, execRequest(markedRequest))
 			var msg struct {
@@ -110,7 +115,64 @@ func TestNativeCacheWireAndUsage(t *testing.T) {
 			if len(tools) != 3 || tools[0].ToolSpecification.Name != "Read" || tools[1].ToolSpecification != nil || tools[1].CachePoint == nil || tools[2].ToolSpecification.Name != "OldTool" {
 				t.Fatalf("incorrect tool union: %s", wire)
 			}
+			checkNativeCacheStream(t, frames, p, msg.Usage)
 		})
+	}
+}
+
+// Exercise the host streaming callbacks, not just the SSE formatter. Fragments
+// split both the EventStream prelude and the final metering frame's checksum.
+func checkNativeCacheStream(t *testing.T, frames []byte, buffered kiroPayload, usage map[string]int) {
+	t.Helper()
+	s := stubStream(t, &streamStub{status: 200, reads: []hostapi.StreamChunk{
+		{Payload: frames[:3]}, {Payload: frames[3 : len(frames)-1]}, {Payload: frames[len(frames)-1:], Done: true},
+	}})
+	open := hostHTTPDoStream
+	var requests [][]byte
+	hostHTTPDoStream = func(r hostapi.HTTPRequest) (*hostapi.HTTPStreamResponse, error) {
+		requests = append(requests, r.Body)
+		return open(r)
+	}
+	if !streamCall(t, markedRequest).OK {
+		t.Fatal("stream did not open")
+	}
+	if msg := waitClosed(t, s); msg != "" {
+		t.Fatalf("stream failed: %s", msg)
+	}
+	if len(requests) != 1 {
+		t.Fatalf("expected one stream request, got %d", len(requests))
+	}
+	var streamed kiroPayload
+	if err := json.Unmarshal(requests[0], &streamed); err != nil {
+		t.Fatal(err)
+	}
+	streamed.ConversationState.ConversationID = buffered.ConversationState.ConversationID
+	streamed.ConversationState.AgentContinuationID = buffered.ConversationState.AgentContinuationID
+	if !reflect.DeepEqual(streamed, buffered) {
+		t.Fatal("stream and buffered wire requests differ beyond the generated IDs")
+	}
+	deltas := 0
+	for _, line := range s.emitted {
+		raw, ok := strings.CutPrefix(line, "data: ")
+		if !ok {
+			continue
+		}
+		var event struct {
+			Type  string         `json:"type"`
+			Usage map[string]int `json:"usage"`
+		}
+		if err := json.Unmarshal([]byte(raw), &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Type == "message_delta" {
+			deltas++
+			if !maps.Equal(event.Usage, usage) {
+				t.Fatalf("stream usage %v, buffered %v", event.Usage, usage)
+			}
+		}
+	}
+	if deltas != 1 {
+		t.Fatalf("expected exactly one final usage delta, got %d", deltas)
 	}
 }
 
