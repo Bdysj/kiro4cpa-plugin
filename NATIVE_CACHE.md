@@ -1,6 +1,12 @@
 # Kiro 原生缓存断点 · 维护说明
 
-这是 `Bdysj/kiro4cpa-plugin` 的 `fix/kiro-native-cache` 分支，不是上游正式版。基线为 `AkkunYo/kiro4cpa-plugin` 的 v1.0.14 (`26475834`)，保留 CPA SDK v8.0.35。`main` 用于跟踪上游。版本 `1.0.15-bdysj.1` 是候选版本，不能把断点发送成功当作命中证明。
+这是 `Bdysj/kiro4cpa-plugin` 的 `fix/kiro-native-cache` 分支，不是上游正式版。基线为 `AkkunYo/kiro4cpa-plugin` 的 v1.0.14 (`26475834`)，保留 CPA SDK v8.0.35。`main` 用于跟踪上游。版本 `1.0.15-bdysj.2` 是候选版本，不能把断点发送成功当作命中证明。
+
+### 独立积分上报（默认关闭）
+
+在 `plugins.configs.kiro4cpa` 单独指定 `native_credits_model: claude-opus-5.5` 可将成功响应中唯一有效的 `meteringEvent` 积分作为 `usage_measurements` 交给支持该协议的宿主。仅适用于 `api_domain: kiro`，不要求同时启用断点转换。流式只附于最后的内部回调，不在用户消息、SSE 或缓存字段中插入积分。重复、缺失、格式异常或错误响应不产生积分计量；显式零不是缺失。清空此键即可关闭。
+
+旧宿主 v8.1.11 不支持此计量协议；仅更新本插件不能完成积分结算。必须另行验证宿主对 `kiro4cpa:credits` 的传递、同笔预扣关联、精确计费、其他路由不变以及真实缓存验收，不能据模拟结果上线。
 
 ## 测试环境启用
 
@@ -31,7 +37,7 @@ test -z "$(gofmt -l .)"
 # 在 Linux amd64 + cgo 环境中运行，保留 go:embed 使用的 HTML 和 SVG：
 mkdir -p bin/linux/amd64
 CGO_ENABLED=1 go build -mod=readonly -trimpath -buildmode=c-shared -ldflags='-s -w' \
-  -o bin/linux/amd64/kiro4cpa-v1.0.15-bdysj.1.so .
+  -o bin/linux/amd64/kiro4cpa-v1.0.15-bdysj.2.so .
 sha256sum bin/linux/amd64/*.so
 ```
 

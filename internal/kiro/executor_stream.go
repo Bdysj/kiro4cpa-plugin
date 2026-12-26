@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/AkkunYo/kiro4cpa-plugin/internal/config"
+	"github.com/AkkunYo/kiro4cpa-plugin/internal/hostapi"
 	"github.com/AkkunYo/kiro4cpa-plugin/internal/wire"
 )
 
@@ -20,13 +21,16 @@ func handleExecuteStream(request []byte) ([]byte, error) {
 	if req.StreamID == "" {
 		return wire.ErrorStatus("invalid_request", "missing stream_id", http.StatusBadRequest, false), nil
 	}
+	var meter creditMeter
 	upstream, err := withRefresh(req.refreshTarget(), cred, func(c Credential) (string, error) {
-		return openGenerateStream(req.AuthID, req.HostCallbackID, c, conv, config.Get())
+		cfg := config.Get()
+		meter = newCreditMeter(cfg, conv.ModelID)
+		return openGenerateStream(req.AuthID, req.HostCallbackID, c, conv, cfg)
 	}, conv.dropRejectedReasoning)
 	if err != nil {
 		return upstreamErrorEnvelope(err), nil
 	}
-	go pumpStream(upstream, req.StreamID, conv)
+	go pumpStream(upstream, req.StreamID, conv, meter)
 	return wire.OK(struct {
 		Chunks []any `json:"chunks,omitempty"`
 	}{}), nil
@@ -59,7 +63,7 @@ func openGenerateStream(authID, callbackID string, cred Credential, conv convert
 	return "", upErr
 }
 
-func pumpStream(upstream, streamID string, conv convertedRequest) {
+func pumpStream(upstream, streamID string, conv convertedRequest, meter creditMeter) {
 	closed := false
 	finish := func(errMsg string) {
 		if closed {
@@ -98,6 +102,7 @@ func pumpStream(upstream, streamID string, conv convertedRequest) {
 				finish(errEv.Error())
 				return
 			}
+			meter.observe(f, ev)
 			events := sse.handle(ev)
 			// A later in-band error also ends the stream: CPA appends an error
 			// after the content already sent, so a truncated answer never ends
@@ -110,7 +115,7 @@ func pumpStream(upstream, streamID string, conv convertedRequest) {
 			if len(events) == 0 {
 				continue
 			}
-			if !emit(streamID, append(pending, events...)) {
+			if !emit(streamID, append(pending, events...), nil) {
 				finish("")
 				return
 			}
@@ -133,13 +138,19 @@ func pumpStream(upstream, streamID string, conv convertedRequest) {
 		finish(sse.streamErr.Error())
 		return
 	}
-	emit(streamID, append(pending, events...))
+	emit(streamID, append(pending, events...), meter.measurements())
 	finish("")
 }
 
 // emit reports false once CPA stops accepting chunks (the client went away).
-func emit(streamID string, events []sseEvent) bool {
-	for _, c := range sseChunks(events) {
+func emit(streamID string, events []sseEvent, final []hostapi.UsageMeasurement) bool {
+	chunks := sseChunks(events)
+	for i, c := range chunks {
+		// Piggyback only on the final message_stop data line, after the
+		// entire event stream passed validation. Never retry a billed chunk.
+		if i == len(chunks)-1 && len(final) != 0 {
+			return hostapi.StreamEmitMeasured(streamID, c, final) == nil
+		}
 		if err := hostStreamEmit(streamID, c); err != nil {
 			return false
 		}

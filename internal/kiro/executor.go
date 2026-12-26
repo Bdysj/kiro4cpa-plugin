@@ -55,8 +55,11 @@ func handleExecute(request []byte) ([]byte, error) {
 	if err != nil || errEnv != nil {
 		return errEnv, err
 	}
+	var meter creditMeter
 	resp, err := withRefresh(req.refreshTarget(), cred, func(c Credential) (*hostapi.HTTPResponse, error) {
-		return postGenerate(req.AuthID, req.HostCallbackID, c, conv, config.Get())
+		cfg := config.Get()
+		meter = newCreditMeter(cfg, conv.ModelID)
+		return postGenerate(req.AuthID, req.HostCallbackID, c, conv, cfg)
 	}, conv.dropRejectedReasoning)
 	if err != nil {
 		return upstreamErrorEnvelope(err), nil
@@ -68,6 +71,7 @@ func handleExecute(request []byte) ([]byte, error) {
 		if errEv != nil {
 			return wire.ErrorStatus("upstream_stream_error", errEv.Error(), http.StatusBadGateway, true), nil
 		}
+		meter.observe(f, ev)
 		collector.add(ev)
 	}
 	if err := dec.Finish(); err != nil {
@@ -78,7 +82,10 @@ func handleExecute(request []byte) ([]byte, error) {
 	if validationErr := collector.validate(); validationErr != nil {
 		return wire.ErrorStatus("upstream_stream_error", validationErr.Error(), http.StatusBadGateway, validationErr.Code != "ContentFiltered"), nil
 	}
-	return wire.OK(pluginapi.ExecutorResponse{Payload: collector.message(conv)}), nil
+	return wire.OK(struct {
+		pluginapi.ExecutorResponse
+		Measurements []hostapi.UsageMeasurement `json:"usage_measurements,omitempty"`
+	}{pluginapi.ExecutorResponse{Payload: collector.message(conv)}, meter.measurements()}), nil
 }
 
 func handleCountTokens(request []byte) ([]byte, error) {

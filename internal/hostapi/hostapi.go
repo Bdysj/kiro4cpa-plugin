@@ -113,15 +113,29 @@ func AuthSave(name string, raw []byte) error {
 	return callJSON(pluginabi.MethodHostAuthSave, authSaveRequest{Name: name, JSON: raw}, nil)
 }
 
+// UsageMeasurement mirrors CPA's optional usage_measurements wire extension
+// without requiring a newer host SDK. Numeric zero must not be omitted.
+type UsageMeasurement struct {
+	Name  string  `json:"name"`
+	Value float64 `json:"value"`
+	Unit  string  `json:"unit"`
+}
+
 type streamEmitRequest struct {
-	StreamID string `json:"stream_id"`
-	Payload  []byte `json:"payload,omitempty"`
-	Error    string `json:"error,omitempty"`
+	StreamID     string             `json:"stream_id"`
+	Payload      []byte             `json:"payload,omitempty"`
+	Error        string             `json:"error,omitempty"`
+	Measurements []UsageMeasurement `json:"usage_measurements,omitempty"`
 }
 
 // StreamEmit pushes one executor output chunk to CPA.
 func StreamEmit(streamID string, payload []byte) error {
-	return callJSON(pluginabi.MethodHostStreamEmit, streamEmitRequest{StreamID: streamID, Payload: payload}, nil)
+	return StreamEmitMeasured(streamID, payload, nil)
+}
+
+// StreamEmitMeasured keeps measurements out of the client-facing SSE bytes.
+func StreamEmitMeasured(streamID string, payload []byte, measurements []UsageMeasurement) error {
+	return callJSON(pluginabi.MethodHostStreamEmit, streamEmitRequest{StreamID: streamID, Payload: payload, Measurements: measurements}, nil)
 }
 
 // StreamClose ends executor output; a non-empty errMsg reports a failed stream.
