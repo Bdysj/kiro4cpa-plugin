@@ -28,6 +28,7 @@ type historyEntry struct {
 }
 
 type userInputMessage struct {
+	CachePoint              *cachePoint   `json:"cachePoint,omitempty"`
 	Content                 string        `json:"content"`
 	ModelID                 string        `json:"modelId"`
 	Origin                  string        `json:"origin,omitempty"`
@@ -85,7 +86,8 @@ type kiroToolResult struct {
 type toolResultBlock map[string]json.RawMessage
 
 type kiroTool struct {
-	ToolSpecification kiroToolSpec `json:"toolSpecification"`
+	ToolSpecification *kiroToolSpec `json:"toolSpecification,omitempty"`
+	CachePoint        *cachePoint   `json:"cachePoint,omitempty"`
 }
 
 type kiroToolSpec struct {

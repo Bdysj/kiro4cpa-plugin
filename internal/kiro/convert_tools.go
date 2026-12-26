@@ -29,7 +29,7 @@ func convertTools(tools []claudeTool, toolNames map[string]string) []kiroTool {
 		}
 		spec := kiroToolSpec{Name: name, Description: desc}
 		spec.InputSchema.JSON = normalizeSchema(t.InputSchema)
-		out = append(out, kiroTool{ToolSpecification: spec})
+		out = append(out, kiroTool{ToolSpecification: &spec})
 	}
 	return out
 }
@@ -118,7 +118,7 @@ func appendPlaceholderTools(tools []kiroTool, history []historyEntry) []kiroTool
 			known[key] = true
 			spec := kiroToolSpec{Name: u.Name, Description: "Tool used in conversation history"}
 			spec.InputSchema.JSON = json.RawMessage(`{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{},"required":[],"additionalProperties":true}`)
-			out = append(out, kiroTool{ToolSpecification: spec})
+			out = append(out, kiroTool{ToolSpecification: &spec})
 		}
 	}
 	return out

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/AkkunYo/kiro4cpa-plugin/internal/config"
 	"github.com/AkkunYo/kiro4cpa-plugin/internal/models"
 )
 
@@ -49,11 +50,17 @@ func convertClaudeRequest(raw []byte, cred Credential, fields map[string]any) (c
 	for _, tool := range tools {
 		declared[tool.ToolSpecification.Name] = true
 	}
-	history, current, err := buildTurns(req, messages, prefix, modelID, toolNames, declared)
+	cfg := config.Get()
+	cacheEnabled := cfg.NativeCacheModel != "" && cfg.NativeCacheModel == modelID && cfg.EffectiveAPIDomain() == "kiro"
+	history, current, err := buildTurns(req, messages, prefix, modelID, toolNames, declared, cacheEnabled)
 	if err != nil {
 		return convertedRequest{}, err
 	}
+	declaredCount := len(tools)
 	tools = appendPlaceholderTools(tools, history)
+	if cacheEnabled {
+		tools = markToolPrefix(req.Tools, tools, declaredCount)
+	}
 	if current.UserInputMessageContext == nil {
 		current.UserInputMessageContext = &inputContext{}
 	}
@@ -72,7 +79,7 @@ func convertClaudeRequest(raw []byte, cred Credential, fields map[string]any) (c
 		ModelID:     modelID,
 		Thinking:    thinkingEnabled(req, suffixThinking),
 		ToolNames:   toolNames,
-		InputTokens: estimateRequestTokens(req),
+		InputTokens: requestFallbackInputTokens(req, fields, modelID),
 	}, nil
 }
 

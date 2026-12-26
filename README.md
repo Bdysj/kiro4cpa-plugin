@@ -2,6 +2,8 @@
 
 中文 | [English](./README.en.md)
 
+> **Bdysj 维护分支 / 未正式发布**：基于 v1.0.14，增加按模型启用的 Kiro 原生缓存断点转换，默认关闭。不使用本地估算或积分差生成命中数。测试、升级及回滚见 [维护说明](./NATIVE_CACHE.md)。下方商店及上游 Releases 不是这个分支的构建。
+
 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)（CPA）v8 的 Kiro provider 插件。以原生 c-shared 插件的形式加载，把 Kiro 账号接入 CPA，对外提供 Claude Messages、OpenAI Chat Completions / Responses 接口。
 
 > 非官方项目，与 AWS / Kiro 无关联。请遵守 Kiro 的服务条款。

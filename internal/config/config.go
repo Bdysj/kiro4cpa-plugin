@@ -9,13 +9,15 @@ import (
 )
 
 type PluginConfig struct {
-	Enabled       bool   `yaml:"enabled"` // read by the CPA host itself
-	APIDomain     string `yaml:"api_domain"`
-	QuotaLanguage string `yaml:"quota_language"`
-	DefaultRegion string `yaml:"default_region"`
-	ClientVersion string `yaml:"client_version"`
-	OSVersion     string `yaml:"os_version"`
-	NodeVersion   string `yaml:"node_version"`
+	Enabled   bool   `yaml:"enabled"` // read by the CPA host itself
+	APIDomain string `yaml:"api_domain"`
+	// Exact normalized Kiro model ID. Empty disables native cache translation.
+	NativeCacheModel string `yaml:"native_cache_model"`
+	QuotaLanguage    string `yaml:"quota_language"`
+	DefaultRegion    string `yaml:"default_region"`
+	ClientVersion    string `yaml:"client_version"`
+	OSVersion        string `yaml:"os_version"`
+	NodeVersion      string `yaml:"node_version"`
 	// Per-credential pacing. Parsed by Durations; empty keeps the default.
 	MinTokenInterval string `yaml:"min_token_interval"`
 	MaxTokenInterval string `yaml:"max_token_interval"`

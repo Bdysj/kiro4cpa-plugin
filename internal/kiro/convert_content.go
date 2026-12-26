@@ -8,13 +8,21 @@ import (
 
 func appendUserContent(msg *userInputMessage, raw json.RawMessage, answered map[string]bool, toolNames map[string]string, active map[string]bool) (string, error) {
 	var texts []string
-	for _, b := range blocks(raw) {
+	// A later message in a merged user turn supersedes the earlier boundary.
+	msg.CachePoint = nil
+	items := blocks(raw)
+	for i, b := range items {
 		switch b.Type {
 		case "text":
 			texts = append(texts, b.Text)
+			if strings.TrimSpace(b.Text) == "" {
+				continue
+			}
 		case "image":
 			if img, ok := toKiroImage(b.Source); ok {
 				msg.Images = append(msg.Images, img)
+			} else {
+				continue
 			}
 		case "tool_result":
 			if b.ToolUseID == nil {
@@ -38,6 +46,11 @@ func appendUserContent(msg *userInputMessage, raw json.RawMessage, answered map[
 			ctx := msg.UserInputMessageContext
 			ctx.ToolResults = append(ctx.ToolResults, kiroToolResult{ToolUseID: historyToolID(id), Content: content, Status: status})
 			answered[id] = true
+		default:
+			continue
+		}
+		if i == len(items)-1 && ephemeral(b.CacheControl) {
+			msg.CachePoint = defaultCachePoint()
 		}
 	}
 	return strings.Join(texts, "\n"), nil

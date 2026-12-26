@@ -8,14 +8,18 @@ import (
 
 // Consecutive messages of the same role form one turn. Each result can only
 // answer a call from the immediately preceding assistant turn.
-func buildTurns(req claudeRequest, messages []claudeMessage, prefix, modelID string, toolNames map[string]string, declared map[string]bool) ([]historyEntry, *userInputMessage, error) {
+func buildTurns(req claudeRequest, messages []claudeMessage, prefix, modelID string, toolNames map[string]string, declared map[string]bool, cacheEnabled bool) ([]historyEntry, *userInputMessage, error) {
 	var history []historyEntry
 	if lead := leadingInstructions(req.systemText(), prefix); lead != "" {
 		history = append(history,
 			historyEntry{UserInputMessage: &userInputMessage{Content: lead, ModelID: modelID, Origin: "AI_EDITOR"}},
 			historyEntry{AssistantResponseMessage: &assistantMessage{Content: "I will follow these instructions."}},
 		)
+		if cacheEnabled && markedSystemEnd(req.System) {
+			history[0].UserInputMessage.CachePoint = defaultCachePoint()
+		}
 	}
+	var lastMarked, previousMarked *userInputMessage
 	var previous *assistantMessage
 	for len(messages) > 0 {
 		role := messages[0].Role
@@ -37,6 +41,16 @@ func buildTurns(req claudeRequest, messages []claudeMessage, prefix, modelID str
 			user, err := mergeUsers(run, modelID, previous, toolNames, active)
 			if err != nil {
 				return nil, nil, err
+			}
+			// A merged turn has just one wire boundary. Never move a marker
+			// past subsequent unmarked content, or mark a discarded result.
+			if !cacheEnabled {
+				user.CachePoint = nil
+			} else if user.CachePoint != nil {
+				if previousMarked != nil {
+					previousMarked.CachePoint = nil
+				}
+				previousMarked, lastMarked = lastMarked, user
 			}
 			if len(messages) == 0 {
 				return history, user, nil
